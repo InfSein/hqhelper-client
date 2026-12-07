@@ -15,13 +15,19 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22.17.1
 
-      - name: Install dependencies (root)
-        run: npm install
+      - name: Install NSIS for Windows installer
+        run: brew install makensis
 
       - name: Install dependencies (hqhelper)
         run: npm install
@@ -30,8 +36,13 @@ jobs:
       - name: Build hqhelper frontend
         run: npm run hqhelper-build
 
-      - name: Build Electron app (mac + win)
-        run: npm run electron-build -- --mac --win
+      - name: Verify Go code
+        run: |
+          go vet ./...
+          go test ./...
+
+      - name: Build MyGo app (mac + win)
+        run: npm run client-build -- --mac --win
 
       - name: Get commit hash
         id: get_hash
@@ -47,8 +58,10 @@ jobs:
       - name: Extract versions
         id: versions
         run: |
+          product_name=$(jq -r '.productName // .name' package.json)
           client_version=$(jq -r .clientVersion package.json)
           hqhelper_version=$(jq -r .version hqhelper/package.json)
+          echo "product_name=$product_name" >> $GITHUB_OUTPUT
           echo "client_version=$client_version" >> $GITHUB_OUTPUT
           echo "hqhelper_version=$hqhelper_version" >> $GITHUB_OUTPUT
 
@@ -68,10 +81,10 @@ jobs:
             Please read [CHANGELOG.md](https://github.com/InfSein/hqhelper-client/blob/master/CHANGELOG.md) .
 
             ## Release Files
-            |         File          |   Platform   | Requirements                                             |
-            | :-------------------: | :----------: | -------------------------------------------------------- |
-            | HqHelper.WinSetup.exe |    Windows   | Windows 7 SP1 or later                                   |
-            |   HqHelper.Mac.dmg    |    Mac OS    | Mac OS 10.13 or later <br> * M-series Silicon Required.  |
+            | File | Platform | Requirements |
+            | :--: | :------: | ------------ |
+            | ${{ steps.versions.outputs.product_name }}.WinSetup.exe | Windows | Windows 10 / 11 (WebView2 Runtime) |
+            | ${{ steps.versions.outputs.product_name }}.Mac.dmg | Mac OS | macOS 12.0 or later <br> * M-series Silicon Required. |
           files: |
             dist/*.dmg
             dist/*.exe
