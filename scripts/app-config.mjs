@@ -72,6 +72,8 @@ export function resolveAppMeta(pkg) {
     version,
     clientVersion,
     publisher: readPublisher(pkg.author),
+    description: typeof pkg.description === 'string' ? pkg.description.trim() : '',
+    license: typeof pkg.license === 'string' ? pkg.license.trim() : '',
     electronAppName: typeof pkg.name === 'string' ? pkg.name.trim() : '',
   }
 }
@@ -85,6 +87,7 @@ export function resolveMyGoConfig(pkg) {
     identifier: meta.identifier,
     version: meta.version,
     publisher: meta.publisher,
+    ...(meta.license ? { license: meta.license } : {}),
     icon: 'resources/app_logo/logo_v2_256x256.png',
     main: './client',
     out: 'dist',
@@ -99,6 +102,13 @@ export function resolveMyGoConfig(pkg) {
       infoPlist: {
         LSApplicationCategoryType: 'public.app-category.utilities',
       },
+    },
+    linux: {
+      ...(meta.publisher ? { maintainer: meta.publisher } : {}),
+      ...(meta.description ? { comment: meta.description } : {}),
+      categories: ['Utility'],
+      command: meta.slug,
+      formats: ['deb'],
     },
   }
 }

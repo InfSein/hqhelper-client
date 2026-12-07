@@ -409,35 +409,76 @@ async function buildWindowsInstaller(arch) {
   }
 }
 
-function normalizeArtifacts() {
+// 与 MyGo cmd/mygo/deb.go 的 debArch 映射保持一致
+const DEB_ARCH_MAP = {
+  amd64: 'amd64',
+  arm64: 'arm64',
+  '386': 'i386',
+  arm: 'armhf',
+  riscv64: 'riscv64',
+}
+
+// 与 MyGo cmd/mygo/deb.go 的 debVersion 规则保持一致，确保带预发布号时也能准确定位 .deb 文件
+function toDebVersion(version) {
+  let v = String(version).replace(/^v/, '')
+  const dashIdx = v.indexOf('-')
+  if (dashIdx >= 0) {
+    v = `${v.slice(0, dashIdx)}~${v.slice(dashIdx + 1).replace(/-/g, '.')}`
+  }
+  return v.replace(/\+/g, '~')
+}
+
+function normalizeArtifacts(platforms, { skipInstaller = false } = {}) {
   const name = mygoConfig.name
   const slug = mygoConfig.slug
   const version = mygoConfig.version
 
   // 规范化 Windows 安装包产物名，兼容既有 CI 发布文件与在线更新链接
-  for (const arch of ['amd64', 'arm64']) {
-    const src = path.join(outDir, `windows-${arch}`, `${slug}-setup-${version}-${arch}.exe`)
-    if (fs.existsSync(src)) {
-      const destName = arch === 'amd64' ? `${name}.WinSetup.exe` : `${name}.WinSetup.${arch}.exe`
-      const dest = path.join(outDir, destName)
-      fs.copyFileSync(src, dest)
-      console.log(`[build] 已生成发布文件: ${path.relative(rootDir, dest)}`)
+  if (!skipInstaller) {
+    for (const p of platforms) {
+      if (!p.startsWith('windows/')) continue
+      const [, arch = 'amd64'] = p.split('/')
+      const src = path.join(outDir, `windows-${arch}`, `${slug}-setup-${version}-${arch}.exe`)
+      if (fs.existsSync(src)) {
+        const destName = arch === 'amd64' ? `${name}.WinSetup.exe` : `${name}.WinSetup.${arch}.exe`
+        const dest = path.join(outDir, destName)
+        fs.copyFileSync(src, dest)
+        console.log(`[build] 已生成发布文件: ${path.relative(rootDir, dest)}`)
+      }
     }
   }
 
   // 规范化 macOS DMG 产物名（优先使用 arm64 或 universal）
-  const dmgCandidates = [
-    path.join(outDir, 'darwin-arm64', `${slug}-${version}-arm64.dmg`),
-    path.join(outDir, 'darwin-universal', `${slug}-${version}.dmg`),
-    path.join(outDir, 'darwin-amd64', `${slug}-${version}-amd64.dmg`),
-  ]
-  for (const src of dmgCandidates) {
-    if (fs.existsSync(src)) {
-      const dest = path.join(outDir, `${name}.Mac.dmg`)
-      fs.copyFileSync(src, dest)
-      console.log(`[build] 已生成发布文件: ${path.relative(rootDir, dest)}`)
-      break
+  if (platforms.some((p) => p.startsWith('darwin/'))) {
+    const dmgCandidates = [
+      path.join(outDir, 'darwin-arm64', `${slug}-${version}-arm64.dmg`),
+      path.join(outDir, 'darwin-universal', `${slug}-${version}.dmg`),
+      path.join(outDir, 'darwin-amd64', `${slug}-${version}-amd64.dmg`),
+    ]
+    for (const src of dmgCandidates) {
+      if (fs.existsSync(src)) {
+        const dest = path.join(outDir, `${name}.Mac.dmg`)
+        fs.copyFileSync(src, dest)
+        console.log(`[build] 已生成发布文件: ${path.relative(rootDir, dest)}`)
+        break
+      }
     }
+  }
+
+  // 规范化 Linux .deb 安装包产物名
+  for (const p of platforms) {
+    if (!p.startsWith('linux/')) continue
+    const [, arch = 'amd64'] = p.split('/')
+    const debArch = DEB_ARCH_MAP[arch] || arch
+    const src = path.join(outDir, `linux-${arch}`, `${slug}_${toDebVersion(version)}_${debArch}.deb`)
+    if (!fs.existsSync(src)) {
+      console.error(`[build] 未找到 Linux .deb 构建产物: ${src}`)
+      process.exit(1)
+    }
+    const destName = arch === 'amd64' ? `${name}.Linux.deb` : `${name}.Linux.${arch}.deb`
+    const dest = path.join(outDir, destName)
+    fs.copyFileSync(src, dest)
+    console.log(`[build] 已生成发布文件: ${path.relative(rootDir, dest)}`)
   }
 }
 
@@ -506,6 +547,9 @@ if (command === 'dev') {
   runGoToolMyGo(['dev'])
 } else if (command === 'build') {
   const { args, platforms, skipInstaller } = parseBuildArgs(restArgs)
+  if (process.platform === 'win32' && platforms.some((p) => p.startsWith('linux/'))) {
+    console.warn('[build] 提示：在 Windows 上交叉打包的 Linux .deb 无法保留 Unix 可执行权限位，正式发布请在 Linux/macOS 或 GitHub Actions 中构建')
+  }
   runGoToolMyGo(args)
   if (!skipInstaller) {
     for (const p of platforms) {
@@ -514,7 +558,7 @@ if (command === 'dev') {
       await buildWindowsInstaller(arch)
     }
   }
-  normalizeArtifacts()
+  normalizeArtifacts(platforms, { skipInstaller })
 } else {
   console.error(`[build] 未知命令: ${command}，支持 dev | build`)
   process.exit(1)

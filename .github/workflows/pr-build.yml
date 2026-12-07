@@ -39,12 +39,20 @@ jobs:
       - name: Verify Go code
         run: |
           go vet ./...
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go vet ./...
           go test ./...
 
-      - name: Build MyGo app (mac + win)
-        run: npm run client-build -- --mac --win
+      - name: Build MyGo app (mac + win + linux)
+        run: npm run client-build -- --mac --win --linux
 
       - name: Verify Build Artifacts
         run: |
+          product_name=$(node -e "import('./scripts/app-config.mjs').then(m => console.log(m.loadAppMeta().productName))")
+          slug=$(node -e "import('./scripts/app-config.mjs').then(m => console.log(m.loadAppMeta().slug))")
           ls -lh dist/
           ls -lh dist/*/
+          test -f "dist/${product_name}.WinSetup.exe"
+          test -f "dist/${product_name}.Mac.dmg"
+          test -f "dist/${product_name}.Linux.deb"
+          ar -p "dist/${product_name}.Linux.deb" data.tar.gz | tar -tzvf - | grep -E '^-rwx.*\./opt/'"${slug}/${slug}"'$'

@@ -32,4 +32,5 @@ npm run hqhelper-build
 > Run after `Pull and Install` .
 
 - **Dev**: `npm run client-dev`
-- **Build**: `npm run client-build`
+- **Build (current platform)**: `npm run client-build`
+- **Build (specific platforms)**: `npm run client-build -- --win --mac --linux`

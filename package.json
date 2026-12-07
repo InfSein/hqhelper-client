@@ -6,6 +6,7 @@
   "version": "2.6.0",
   "clientVersion": "v7",
   "private": true,
+  "license": "MIT",
   "author": "InfSein",
   "description": "Client designed for HqHelper.",
   "scripts": {
