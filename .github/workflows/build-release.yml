@@ -87,7 +87,7 @@ jobs:
             | :--: | :------: | ------------ |
             | ${{ steps.versions.outputs.product_name }}.WinSetup.exe | Windows | Windows 10 / 11 (WebView2 Runtime) |
             | ${{ steps.versions.outputs.product_name }}.Mac.dmg | Mac OS | macOS 12.0 or later <br> * M-series Silicon Required. |
-            | ${{ steps.versions.outputs.product_name }}.Linux.deb | Linux | Debian / Ubuntu (x86_64, GTK 3 & WebKitGTK 4.1) |
+            | ${{ steps.versions.outputs.product_name }}.Linux.deb | Linux | Debian / Ubuntu (x86_64, GTK 4.14+ & WebKitGTK 6.0) |
           files: |
             dist/*.dmg
             dist/*.exe

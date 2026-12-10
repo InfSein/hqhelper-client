@@ -68,4 +68,7 @@ func TestBuildPreloadScript(t *testing.T) {
 	if !strings.Contains(s, `"v7"`) {
 		t.Fatal("expected injected version string \"v7\"")
 	}
+	if !strings.Contains(s, "resetMainWindowBounds") || !strings.Contains(s, "ElectronAPI.ResetMainWindowBounds") {
+		t.Fatal("expected preload script to expose resetMainWindowBounds bridge")
+	}
 }

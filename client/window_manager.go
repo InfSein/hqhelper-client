@@ -31,6 +31,8 @@ type WindowManager struct {
 	childWindows       map[string]*mygo.Window
 	preloadScript      string
 	shortcutRegistered bool
+	stateStoreOnce     sync.Once
+	mainSnapshot       mainWindowSnapshot
 }
 
 // NewWindowManager 创建窗口管理器实例
@@ -82,11 +84,14 @@ func (wm *WindowManager) CreateMainWindow() *mygo.Window {
 	}
 	wm.mu.Unlock()
 
+	wm.ensureMainWindowStateStore()
+
 	opts := mygo.WindowOptions{
 		Title:           mygo.App.Name(),
 		URL:             "/",
-		Width:           1620,
-		Height:          835,
+		Width:           mainWindowDefaultWidth,
+		Height:          mainWindowDefaultHeight,
+		StateKey:        mainWindowStateKey,
 		BackgroundColor: "light-dark(#ffffff, #18181c)",
 		Page: mygo.PageOptions{
 			PreloadScript: wm.getPreloadScript(),
@@ -95,7 +100,7 @@ func (wm *WindowManager) CreateMainWindow() *mygo.Window {
 	}
 	if runtime.GOOS == "windows" {
 		opts.TitleBarStyle = mygo.TitleBarHidden
-		opts.TitleBarHeight = 35
+		opts.TitleBarHeight = mainWindowTitleBarHeight
 	}
 
 	win := mygo.NewWindow(opts)
@@ -104,6 +109,29 @@ func (wm *WindowManager) CreateMainWindow() *mygo.Window {
 	wm.mainWindow = win
 	wm.mu.Unlock()
 
+	wm.initMainWindowTracker(win)
+
+	win.OnMaximize(func() {
+		wm.onMainWindowMaximize(win)
+	})
+	win.OnUnmaximize(func() {
+		wm.onMainWindowUnmaximize()
+	})
+	win.OnMinimize(func() {
+		wm.onMainWindowMinimize()
+	})
+	win.OnRestore(func() {
+		wm.onMainWindowRestore(win)
+	})
+	win.OnMove(func() {
+		wm.onMainWindowGeometryChange(win)
+	})
+	win.OnResize(func() {
+		wm.onMainWindowGeometryChange(win)
+	})
+	win.OnClose(func(_ *mygo.CloseEvent) {
+		wm.onMainWindowClose(win)
+	})
 	win.OnFocus(func() {
 		wm.registerDevToolsShortcut()
 	})
@@ -121,6 +149,105 @@ func (wm *WindowManager) CreateMainWindow() *mygo.Window {
 	})
 
 	return win
+}
+
+func (wm *WindowManager) ensureMainWindowStateStore() {
+	wm.stateStoreOnce.Do(func() {
+		mygo.App.SetWindowStateStore(newMainWindowStateStore(wm.getMainWindowSnapshot))
+	})
+}
+
+func (wm *WindowManager) getMainWindowSnapshot() mainWindowSnapshot {
+	wm.mu.Lock()
+	defer wm.mu.Unlock()
+	return wm.mainSnapshot
+}
+
+func (wm *WindowManager) initMainWindowTracker(win *mygo.Window) {
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+	if win.IsMinimized() {
+		wm.mu.Lock()
+		wm.mainSnapshot = mainWindowSnapshot{minimized: true}
+		wm.mu.Unlock()
+		return
+	}
+	wm.captureVisibleMainWindowSnapshot(win)
+}
+
+func (wm *WindowManager) captureVisibleMainWindowSnapshot(win *mygo.Window) {
+	isMax := win.IsMaximized()
+	var (
+		disp     mygo.Display
+		hasDisp  bool
+		displays []mygo.Display
+	)
+	if isMax {
+		displays = mygo.Screen.Displays()
+		disp = mygo.Screen.DisplayMatching(win.Bounds())
+		hasDisp = disp.WorkArea.Width > 0 && disp.WorkArea.Height > 0
+	}
+
+	wm.mu.Lock()
+	wm.mainSnapshot = mainWindowSnapshot{
+		minimized:           false,
+		lastMaximized:       isMax,
+		hasMaximizedDisplay: hasDisp,
+		maximizedDisplay:    disp,
+		displays:            displays,
+	}
+	wm.mu.Unlock()
+}
+
+func (wm *WindowManager) onMainWindowMaximize(win *mygo.Window) {
+	if win == nil || win.IsDestroyed() || win.IsMinimized() {
+		return
+	}
+	wm.captureVisibleMainWindowSnapshot(win)
+}
+
+func (wm *WindowManager) onMainWindowUnmaximize() {
+	wm.mu.Lock()
+	wm.mainSnapshot = mainWindowSnapshot{
+		minimized:     false,
+		lastMaximized: false,
+	}
+	wm.mu.Unlock()
+}
+
+func (wm *WindowManager) onMainWindowMinimize() {
+	wm.mu.Lock()
+	// 仅标记最小化，保留最小化前的最大化状态与所在显示器信息
+	wm.mainSnapshot.minimized = true
+	wm.mu.Unlock()
+}
+
+func (wm *WindowManager) onMainWindowRestore(win *mygo.Window) {
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+	wm.captureVisibleMainWindowSnapshot(win)
+}
+
+func (wm *WindowManager) onMainWindowGeometryChange(win *mygo.Window) {
+	if win == nil || win.IsDestroyed() || win.IsMinimized() {
+		return
+	}
+	wm.captureVisibleMainWindowSnapshot(win)
+}
+
+func (wm *WindowManager) onMainWindowClose(win *mygo.Window) {
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+	if win.IsMinimized() {
+		wm.mu.Lock()
+		wm.mainSnapshot.minimized = true
+		wm.mu.Unlock()
+		return
+	}
+	wm.captureVisibleMainWindowSnapshot(win)
 }
 
 func (wm *WindowManager) registerDevToolsShortcut() {
@@ -334,6 +461,34 @@ func (wm *WindowManager) WindowRestore(win *mygo.Window) {
 		return
 	}
 	win.Restore()
+}
+
+// ResetMainWindowBounds 将主窗口恢复到初始尺寸并居中显示在主屏幕上
+func (wm *WindowManager) ResetMainWindowBounds() {
+	wm.mu.Lock()
+	win := wm.mainWindow
+	wm.mu.Unlock()
+	if win == nil || win.IsDestroyed() {
+		return
+	}
+
+	if win.IsFullScreen() {
+		win.SetFullScreen(false)
+	}
+	if win.IsMinimized() {
+		win.Restore()
+	}
+	if win.IsMaximized() {
+		win.Unmaximize()
+	}
+
+	if bounds, ok := defaultMainWindowBounds(mygo.Screen.PrimaryDisplay()); ok {
+		win.SetBounds(bounds)
+	} else {
+		win.SetSize(mainWindowDefaultWidth, mainWindowDefaultHeight)
+		win.Center()
+	}
+	wm.onMainWindowUnmaximize()
 }
 
 var windowStateMu sync.Mutex

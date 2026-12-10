@@ -168,6 +168,7 @@
       closeAllChildWindows: () => { safeCall('ElectronAPI.CloseAllChildWindows'); },
       updateTitleBarTheme: (isDarkMode) => { safeCall('ElectronAPI.UpdateTitleBarTheme', Boolean(isDarkMode)); },
       openDevTools: () => { safeCall('ElectronAPI.OpenDevTools'); },
+      resetMainWindowBounds: () => { safeCall('ElectronAPI.ResetMainWindowBounds'); },
     }),
     enumerable: true,
   });

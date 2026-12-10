@@ -155,6 +155,11 @@ func (s *ElectronAPIService) OpenDevTools(ctx context.Context) {
 	s.wm.OpenDevTools(mygo.CallerWindow(ctx))
 }
 
+// ResetMainWindowBounds 将主程序窗口恢复到初始位置和大小
+func (s *ElectronAPIService) ResetMainWindowBounds() {
+	s.wm.ResetMainWindowBounds()
+}
+
 // WsAPIService 向前端暴露兼容原 window.wsApi 的 WebSocket 控制接口
 type WsAPIService struct {
 	client *FishXIVClient
