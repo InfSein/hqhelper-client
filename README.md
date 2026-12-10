@@ -1,12 +1,12 @@
 # HqHelper Client
 [![GitHub Release](https://img.shields.io/github/v/release/InfSein/hqhelper-client?style=flat&logo=github)](https://github.com/InfSein/hqhelper-client/releases) [![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/InfSein/hqhelper-client/total?style=flat&logo=github)](https://github.com/InfSein/hqhelper-client/releases) <br>
-![Electron](https://img.shields.io/badge/electron-31.4.0-blue?logo=electron&logoColor=white) ![electron-builder](https://img.shields.io/badge/electron--builder-24.6.0-brightgreen?logo=appveyor&logoColor=white) ![TypeScript](https://img.shields.io/badge/typescript-5.8.3-3178c6?logo=typescript&logoColor=white)
+![Go](https://img.shields.io/badge/Go-1.27+-00ADD8?logo=go&logoColor=white) ![MyGo](https://img.shields.io/badge/MyGo-1.0.0--beta.10-blue) ![Node.js](https://img.shields.io/badge/Node.js-22+-339933?logo=node.js&logoColor=white)
 
-The Electron client designed for [HqHelper](https://github.com/InfSein/hqhelper-dawntrail) .
+The MyGo client designed for [HqHelper](https://github.com/InfSein/hqhelper-dawntrail) .
 
 ## Use client
 
-Download in [Download Page](https://infsein.github.io/hqhelper-dawntrail/#/download),
+Download in [Download Page](https://download.hqhelper.com),
 
 Or in [Latest Release](https://github.com/InfSein/hqhelper-client/releases).
 
@@ -14,10 +14,11 @@ Or in [Latest Release](https://github.com/InfSein/hqhelper-client/releases).
 
 ### Pull and Install
 
+Requires **Go 1.27+** and **Node.js 22+**.
+
 ```bash
 git clone https://github.com/InfSein/hqhelper-client.git
 cd hqhelper-client
-npm i
 git submodule update --init --recursive
 cd hqhelper
 npm i
@@ -25,26 +26,11 @@ cd ..
 npm run hqhelper-build
 ```
 
-### Run dev
+### Dev and build
 
 > [!TIP]\
-> Run after `Pull and Install`
+> Run after `Pull and Install` .
 
-```bash
-npm run electron-start
-```
-
-#### Hot-Reload during dev
-
-```bash
-npm run hqhelper-build
-```
-
-### Build client
-
-> [!TIP]\
-> Run after `Pull and Install`
-
-```bash
-npm run electron-build
-```
+- **Dev**: `npm run client-dev`
+- **Build (current platform)**: `npm run client-build`
+- **Build (specific platforms)**: `npm run client-build -- --win --mac --linux`
