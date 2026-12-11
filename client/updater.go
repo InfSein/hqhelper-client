@@ -343,7 +343,7 @@ func syncDir(srcDir, dstDir string) error {
 	}
 	for _, entry := range dstEntries {
 		name := entry.Name()
-		if name == baseHashFileName {
+		if name == baseHashFileName || name == slotIncompleteMarker {
 			continue
 		}
 		if _, exists := srcSet[name]; !exists {
@@ -419,30 +419,23 @@ func DownloadUpdatePack(ctx context.Context, rawURL string) (string, error) {
 		extractedDir = tempDir
 	}
 
-	targetDir, writeBaseHash, bundledHash, err := resolveUpdateTargetDir()
+	bundledDir, err := bundledStaticDir()
 	if err != nil {
-		logError("[download-update-pack] 解析目标目录失败: " + err.Error())
+		logError("[download-update-pack] 获取内置前端目录失败: " + err.Error())
 		emitUpdateProgress(win, "end", nil, &ProgressError{Msg: err.Error(), Onstage: "replacing"})
 		return "", nil
 	}
 
 	emitUpdateProgress(win, "replacing", nil, nil)
-	logInfo("[download-update-pack] 开始替换本地文件，目标: " + targetDir)
-	if err := syncDir(extractedDir, targetDir); err != nil {
+	currentSlot, _ := getRunningStaticInfo()
+	logInfo("[download-update-pack] 开始写入前端热更新槽位，当前槽位: " + currentSlot)
+	targetSlot, err := installFrontendToInactiveSlot(extractedDir, bundledDir, userDir, currentSlot, "")
+	if err != nil {
 		logError("[download-update-pack] 替换本地文件失败: " + err.Error())
 		emitUpdateProgress(win, "end", nil, &ProgressError{Msg: err.Error(), Onstage: "replacing"})
 		return "", nil
 	}
-
-	if writeBaseHash && bundledHash != "" {
-		_ = os.WriteFile(filepath.Join(targetDir, baseHashFileName), []byte(bundledHash), 0o644)
-	} else if !writeBaseHash {
-		// 原地更新内置目录后，清理可能遗留的用户目录热更新缓存
-		if uDir, uErr := userStaticDir(); uErr == nil && uDir != targetDir {
-			_ = os.RemoveAll(uDir)
-		}
-	}
-	logInfo("[download-update-pack] 替换成功")
+	logInfo("[download-update-pack] 槽位替换成功，新槽位: " + targetSlot)
 
 	emitUpdateProgress(win, "cleaning", nil, nil)
 	if err := os.RemoveAll(tempDir); err != nil {

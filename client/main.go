@@ -53,9 +53,11 @@ func main() {
 	preloadScript := buildPreloadScript(clientVersion, nil)
 	wm := NewWindowManager(preloadScript)
 	wsClient := NewFishXIVClient()
+	autoUpdater := NewAutoUpdater()
 	electronAPI := &ElectronAPIService{
 		wm:            wm,
 		clientVersion: clientVersion,
+		autoUpdater:   autoUpdater,
 	}
 
 	mygo.BindAs("ElectronAPI", electronAPI)
@@ -69,6 +71,8 @@ func main() {
 	}
 
 	mygo.App.WhenReady(func() {
+		// 清理上一次更新遗留的备份与安装包缓存
+		autoUpdater.CleanupAfterStartup()
 		// 仅在应用就绪后执行数据迁移探测，避免 mygo generate 生成代码阶段误写入状态文件
 		migration := prepareElectronMigration()
 		if migration.ShouldMigrate {
@@ -81,6 +85,7 @@ func main() {
 	mygo.App.OnBeforeQuit(func(_ *mygo.QuitEvent) {
 		wsClient.Disconnect()
 		wm.UnregisterShortcuts()
+		autoUpdater.TriggerPendingUpdateOnQuit()
 	})
 
 	mygo.App.OnWindowAllClosed(func() {

@@ -153,6 +153,8 @@
       simulatePing: (domain) => call('ElectronAPI.SimulatePing', domain),
       downloadUpdatePack: (url) => call('ElectronAPI.DownloadUpdatePack', url),
       downloadAndOpen: (url, fileName) => call('ElectronAPI.DownloadAndOpen', url, fileName),
+      prepareAutoUpdate: (req) => call('ElectronAPI.PrepareAutoUpdate', req),
+      applyPendingUpdate: (relaunch) => call('ElectronAPI.ApplyPendingUpdate', relaunch !== false),
       onUpdateProgress: (callback) => {
         if (typeof callback !== 'function') return;
         window.mygo.on('update-progress', (progressData) => {

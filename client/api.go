@@ -27,6 +27,7 @@ type ElectronAPIService struct {
 	wm            *WindowManager
 	clientVersion string
 	migration     *ElectronMigrationData
+	autoUpdater   *AutoUpdater
 }
 
 // SetMigration 绑定旧版 Electron 数据迁移上下文
@@ -106,6 +107,22 @@ func (s *ElectronAPIService) DownloadUpdatePack(ctx context.Context, url string)
 // DownloadAndOpen 下载新版客户端安装包并自动打开
 func (s *ElectronAPIService) DownloadAndOpen(ctx context.Context, url, fileName string) (string, error) {
 	return DownloadAndOpen(ctx, url, fileName)
+}
+
+// PrepareAutoUpdate 在后台静默下载、校验并准备前端或客户端自动更新
+func (s *ElectronAPIService) PrepareAutoUpdate(ctx context.Context, req AutoUpdateRequest) AutoUpdateResult {
+	if s.autoUpdater == nil {
+		return AutoUpdateResult{Ready: false, Error: "自动更新器未初始化"}
+	}
+	return s.autoUpdater.PrepareAutoUpdate(ctx, req)
+}
+
+// ApplyPendingUpdate 应用已就绪的更新（重启或退出更新）
+func (s *ElectronAPIService) ApplyPendingUpdate(relaunch bool) bool {
+	if s.autoUpdater == nil {
+		return false
+	}
+	return s.autoUpdater.ApplyPendingUpdate(relaunch)
 }
 
 // OpenUrlByBrowser 调用系统默认浏览器打开链接
