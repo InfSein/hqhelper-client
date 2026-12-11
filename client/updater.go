@@ -38,12 +38,34 @@ type ProgressData struct {
 	Error    *ProgressError        `json:"error,omitempty"`
 }
 
-var sharedHTTPTransport = netproxy.Transport()
+const simulatePingTimeout = 3 * time.Second
+
+var (
+	sharedHTTPTransport = netproxy.Transport()
+	pingHTTPTransport   = newPingHTTPTransport()
+)
+
+func newPingHTTPTransport() *http.Transport {
+	t := sharedHTTPTransport.Clone()
+	// 测速每次建立新连接，避免复用空闲连接导致延迟失真
+	t.DisableKeepAlives = true
+	return t
+}
 
 func newHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Transport: sharedHTTPTransport,
 		Timeout:   timeout,
+	}
+}
+
+func newPingHTTPClient() *http.Client {
+	return &http.Client{
+		Transport: pingHTTPTransport,
+		// 仅测量首跳可达性，不跟随重定向以免叠加额外耗时或偏离目标站
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 }
 
@@ -77,26 +99,42 @@ func HTTPGet(ctx context.Context, targetURL string, timeoutMs int) (string, erro
 	return string(body), nil
 }
 
-// SimulatePing 测量到目标域名 TCP 80 端口的连通延迟（ms），失败时返回 "timeout" 或 "error"
-func SimulatePing(ctx context.Context, rawHost string) (any, error) {
-	host := strings.TrimSpace(rawHost)
-	if strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://") {
-		parsed, err := url.Parse(host)
-		if err != nil || parsed.Hostname() == "" {
-			return "error", nil
-		}
-		host = parsed.Hostname()
+// normalizePingURL 将域名或地址规范化为 HTTP(S) 测速地址，未指定协议时默认使用 https
+func normalizePingURL(rawHost string) (string, bool) {
+	target := strings.TrimSpace(rawHost)
+	if target == "" {
+		return "", false
 	}
-	if host == "" {
+	if !strings.Contains(target, "://") {
+		target = "https://" + target
+	}
+	parsed, err := url.Parse(target)
+	if err != nil || parsed.Hostname() == "" {
+		return "", false
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", false
+	}
+	return parsed.String(), true
+}
+
+// SimulatePing 经由系统代理（若启用）发送 HTTP HEAD 请求测量目标延迟（ms），失败时返回 "timeout" 或 "error"
+func SimulatePing(ctx context.Context, rawHost string) (any, error) {
+	targetURL, ok := normalizePingURL(rawHost)
+	if !ok {
+		return "error", nil
+	}
+
+	reqCtx, cancel := context.WithTimeout(ctx, simulatePingTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodHead, targetURL, nil)
+	if err != nil {
 		return "error", nil
 	}
 
 	start := time.Now()
-	dialCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(dialCtx, "tcp", net.JoinHostPort(host, "80"))
+	resp, err := newPingHTTPClient().Do(req)
 	if err != nil {
 		var netErr net.Error
 		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
@@ -104,7 +142,15 @@ func SimulatePing(ctx context.Context, rawHost string) (any, error) {
 		}
 		return "error", nil
 	}
-	_ = conn.Close()
+	defer resp.Body.Close()
+
+	// 网关超时、代理鉴权失败或 5xx 服务端异常视为不可达，避免经由 HTTP 代理访问失效站点时误报成功
+	if resp.StatusCode == http.StatusGatewayTimeout {
+		return "timeout", nil
+	}
+	if resp.StatusCode == http.StatusProxyAuthRequired || resp.StatusCode >= http.StatusInternalServerError {
+		return "error", nil
+	}
 	return time.Since(start).Milliseconds(), nil
 }
 
